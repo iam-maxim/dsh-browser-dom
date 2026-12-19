@@ -15,7 +15,7 @@ The plugin captures a CSS selector, a compact DOM excerpt, the element label, it
 ## Limitations
 
 - DOM selection uses Electron `webview.executeJavaScript` in the Desktop built-in browser. Ordinary cross-origin iframes cannot be inspected from the DSH Web GUI or from the built-in browser.
-- Same-origin child frames can be selected. Closed shadow roots cannot be inspected, so selection may fall back to their host.
+- Same-origin child frames can be selected, including frames added or navigated during selection. Closed shadow roots and frames inside shadow DOM cannot be inspected, so selection may fall back to their host.
 - Pages that replace their document or navigate while selection is active may require starting selection again.
 - The locator is a snapshot of the selected page. Dynamic class names or deeply nested shadow DOM may need manual adjustment.
 - The plugin does not modify the inspected page permanently; its hover outline is removed when selection ends.

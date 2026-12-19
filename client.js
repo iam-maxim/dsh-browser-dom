@@ -95,6 +95,12 @@ window.__ModuleLoader__.load({
       return new Promise((resolve) => {
         let done = false
         const cleanups = []
+        const childInstallations = new Map()
+        const observedFrames = new WeakSet()
+        const removeCleanup = (cleanup) => {
+          const index = cleanups.indexOf(cleanup)
+          if (index >= 0) cleanups.splice(index, 1)
+        }
 
         const cssEscape = (value) => {
           if (win.CSS && typeof win.CSS.escape === 'function') return win.CSS.escape(value)
@@ -109,12 +115,22 @@ window.__ModuleLoader__.load({
             const testId = node.getAttribute('data-testid') || node.getAttribute('data-test')
             if (testId) {
               const attribute = node.hasAttribute('data-testid') ? 'data-testid' : 'data-test'
-              parts.unshift(`${part}[${attribute}="${String(testId).replace(/"/g, '\\"')}"]`)
-              break
+              const candidate = `${part}[${attribute}="${String(testId).replace(/"/g, '\\"')}"]`
+              const root = node.getRootNode()
+              if (typeof root?.querySelectorAll === 'function' && root.querySelectorAll(candidate).length === 1) {
+                parts.unshift(candidate)
+                break
+              }
+              part = candidate
             }
             if (node.id) {
-              parts.unshift(`${part}#${cssEscape(node.id)}`)
-              break
+              const candidate = `${part}#${cssEscape(node.id)}`
+              const root = node.getRootNode()
+              if (typeof root?.querySelectorAll === 'function' && root.querySelectorAll(candidate).length === 1) {
+                parts.unshift(candidate)
+                break
+              }
+              part = candidate
             }
             const classes = Array.from(node.classList || []).slice(0, 3).map((name) => `.${cssEscape(name)}`).join('')
             const parent = node.parentElement
@@ -122,7 +138,13 @@ window.__ModuleLoader__.load({
               const siblings = Array.from(parent.children).filter((candidate) => candidate.localName === node.localName)
               if (siblings.length > 1) part += `:nth-of-type(${siblings.indexOf(node) + 1})`
             }
-            parts.unshift(part + classes)
+            const candidate = part + classes
+            const root = node.getRootNode()
+            if (typeof root?.querySelectorAll === 'function' && root.querySelectorAll(candidate).length === 1) {
+              parts.unshift(candidate)
+              break
+            }
+            parts.unshift(candidate)
             node = parent
           }
           return parts.join(' > ')
@@ -151,20 +173,44 @@ window.__ModuleLoader__.load({
           return text.length > limit ? `${text.slice(0, limit - 1)}…` : text
         }
 
-        const sanitizedMarkup = (element) => {
+        const sanitizedMarkup = (element, frameWindow) => {
           let clone
           try { clone = element.cloneNode(true) } catch { return '[DOM excerpt unavailable]' }
           const sensitiveAttribute = /(?:token|secret|password|authorization|api[-_]?key|credential|session)/i
+          const urlAttributes = new Set(['href', 'src', 'action', 'formaction', 'poster', 'data', 'cite', 'background', 'longdesc', 'manifest', 'xlink:href'])
+          const sanitizeUrl = (value) => {
+            try {
+              const url = new URL(String(value), frameWindow.location.href)
+              url.search = ''
+              url.hash = ''
+              return url.href
+            } catch { return '' }
+          }
           const cleanNode = (node) => {
             if (!node || node.nodeType !== 1) return
             const attributes = typeof node.getAttributeNames === 'function'
               ? node.getAttributeNames().map((name) => ({ name }))
-              : Array.from(node.attributes || []).map((attribute) => typeof attribute === 'string' ? { name: attribute } : attribute)
+              : Object.keys(node.attributes || {}).map((name) => ({ name }))
             for (const attribute of attributes) {
-              if (/^on/i.test(attribute.name) || sensitiveAttribute.test(attribute.name)) node.removeAttribute(attribute.name)
+              if (/^on/i.test(attribute.name) || sensitiveAttribute.test(attribute.name) || attribute.name === 'srcset' || attribute.name === 'srcdoc') {
+                node.removeAttribute(attribute.name)
+                continue
+              }
+              if (attribute.name === 'value') {
+                node.removeAttribute(attribute.name)
+                continue
+              }
+              if (urlAttributes.has(attribute.name)) {
+                const value = node.getAttribute(attribute.name)
+                const sanitized = value ? sanitizeUrl(value) : ''
+                if (sanitized) node.setAttribute(attribute.name, sanitized)
+                else node.removeAttribute(attribute.name)
+                continue
+              }
+              if (attribute.name === 'style' && /url\(/i.test(node.getAttribute(attribute.name) || '')) node.removeAttribute(attribute.name)
             }
-            if (node.localName === 'input') node.removeAttribute('value')
             if (node.localName === 'textarea') node.textContent = ''
+            if (node.localName === 'meta' && /refresh/i.test(node.getAttribute('http-equiv') || '')) node.removeAttribute('content')
           }
           cleanNode(clone)
           for (const node of clone.querySelectorAll('*')) cleanNode(node)
@@ -187,7 +233,7 @@ window.__ModuleLoader__.load({
           for (let index = frameChain.length - 1; index >= 0; index -= 1) {
             selector = `${selectorFor(frameChain[index].element)} >> ${selector}`
           }
-          const html = sanitizedMarkup(element)
+          const html = sanitizedMarkup(element, frameWindow)
           const classes = Array.from(element.classList || []).slice(0, 4)
           const elementLabel = `${element.localName}${element.id ? `#${element.id}` : ''}${classes.length ? `.${classes.join('.')}` : ''}`
           return {
@@ -224,6 +270,8 @@ window.__ModuleLoader__.load({
           let label
           let blocker
           let blockedFrame
+          let observer
+          const ownedFrameListeners = []
 
           const setVisible = (element, visible) => {
             if (!element) return
@@ -303,6 +351,14 @@ window.__ModuleLoader__.load({
           const onScroll = () => { hide(); hideBlocker() }
           const onClick = (event) => {
             if (event.button !== 0) return
+            if (event.target === blocker || (blockedFrame && event.clientX >= blockedFrame.getBoundingClientRect().left
+              && event.clientX <= blockedFrame.getBoundingClientRect().right && event.clientY >= blockedFrame.getBoundingClientRect().top
+              && event.clientY <= blockedFrame.getBoundingClientRect().bottom)) {
+              event.preventDefault()
+              event.stopImmediatePropagation()
+              finish({ unsupported: 'cross-origin-frame' })
+              return
+            }
             const element = deepestAt(frameWindow, event.clientX, event.clientY)
             if (!element) return finish(null)
             event.preventDefault()
@@ -325,15 +381,15 @@ window.__ModuleLoader__.load({
           overlay = doc.createElement('div')
           overlay.setAttribute('data-dsh-browser-dom-outline', '')
           overlay.setAttribute('popover', 'manual')
-          overlay.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #3b82f6;background:rgba(59,130,246,0.10);box-shadow:0 0 0 1px rgba(255,255,255,0.75) inset;'
+          overlay.style.cssText = 'position:fixed;inset:auto;margin:0;padding:0;border:0;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #3b82f6;background:rgba(59,130,246,0.10);box-shadow:0 0 0 1px rgba(255,255,255,0.75) inset;'
           label = doc.createElement('div')
           label.setAttribute('data-dsh-browser-dom-label', '')
           label.setAttribute('popover', 'manual')
-          label.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;max-width:calc(100vw - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 7px;border-radius:4px;color:#fff;background:#2563eb;font:12px/18px -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,0.22);'
+          label.style.cssText = 'position:fixed;inset:auto;margin:0;border:0;z-index:2147483647;pointer-events:none;box-sizing:border-box;max-width:calc(100vw - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 7px;border-radius:4px;color:#fff;background:#2563eb;font:12px/18px -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,0.22);'
           blocker = doc.createElement('div')
           blocker.setAttribute('data-dsh-browser-dom-frame-blocker', '')
           blocker.setAttribute('popover', 'manual')
-          blocker.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:auto;cursor:not-allowed;background:rgba(220,38,38,0.06);'
+          blocker.style.cssText = 'position:fixed;inset:auto;margin:0;padding:0;border:0;z-index:2147483647;pointer-events:auto;cursor:not-allowed;background:rgba(220,38,38,0.06);'
           ;(doc.documentElement || doc.body).append(overlay, label, blocker)
           blocker.addEventListener('click', onBlockerClick, true)
 
@@ -343,7 +399,7 @@ window.__ModuleLoader__.load({
           doc.addEventListener('keydown', onKeyDown, true)
           doc.addEventListener('scroll', onScroll, true)
           frameWindow.addEventListener('resize', onScroll)
-          cleanups.push(() => {
+          const cleanup = () => {
             doc.removeEventListener('mousemove', onMove, true)
             doc.removeEventListener('mouseover', onMove, true)
             doc.removeEventListener('click', onClick, true)
@@ -351,19 +407,63 @@ window.__ModuleLoader__.load({
             doc.removeEventListener('scroll', onScroll, true)
             frameWindow.removeEventListener('resize', onScroll)
             blocker.removeEventListener('click', onBlockerClick, true)
+            for (const [frame, listener] of ownedFrameListeners) frame.removeEventListener('load', listener)
+            observer?.disconnect()
             overlay.remove()
             label.remove()
             blocker.remove()
-          })
-
-          for (const frame of doc.querySelectorAll('iframe')) {
-            if (!canInspectFrame(frame)) continue
-            installFrame(frame.contentWindow, [...frameChain, { element: frame, window: frame.contentWindow }])
           }
+
+          const attachFrame = (frame) => {
+            if (observedFrames.has(frame)) return
+            observedFrames.add(frame)
+            const sync = () => {
+              if (done) return
+              let childWindow
+              let childDocument
+              try {
+                childWindow = frame.contentWindow
+                childDocument = frame.contentDocument
+              } catch { return }
+              if (!childWindow || !childDocument) return
+              const previous = childInstallations.get(frame)
+              if (previous?.window === childWindow && previous.document === childDocument) return
+              if (previous) {
+                previous.cleanup()
+                removeCleanup(previous.cleanup)
+                childInstallations.delete(frame)
+              }
+              const childCleanup = installFrame(childWindow, [...frameChain, { element: frame, window: childWindow }])
+              if (childCleanup) {
+                childInstallations.set(frame, { window: childWindow, document: childDocument, cleanup: childCleanup })
+                cleanups.push(childCleanup)
+              }
+            }
+            frame.addEventListener('load', sync)
+            ownedFrameListeners.push([frame, sync])
+            sync()
+          }
+
+          for (const frame of doc.querySelectorAll('iframe')) attachFrame(frame)
+          if (typeof frameWindow.MutationObserver === 'function') {
+            observer = new frameWindow.MutationObserver((records) => {
+              for (const record of records) {
+                for (const node of record.addedNodes) {
+                  if (!node || node.nodeType !== 1) continue
+                  if (node.localName === 'iframe') attachFrame(node)
+                  if (typeof node.querySelectorAll === 'function') {
+                    for (const frame of node.querySelectorAll('iframe')) attachFrame(frame)
+                  }
+                }
+              }
+            })
+            observer.observe(doc.documentElement || doc, { childList: true, subtree: true })
+          }
+          return cleanup
         }
 
         win[pickerKey] = { token, cancel: () => finish(null) }
-        installFrame(win, [])
+        cleanups.push(installFrame(win, []))
       })
     }
 
@@ -416,18 +516,13 @@ window.__ModuleLoader__.load({
       ].join('\n')
     }
 
-    function AnnotationIcon({ active }) {
+    function AnnotationIcon() {
       return h('svg', {
-        width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+        width: 16, height: 16, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true,
         style: { display: 'block', pointerEvents: 'none' },
       },
       h('path', {
-        d: active ? 'M3 3l3 3M13 13l-3-3M4 2H2v2M14 12v2h-2M2 10v4h4M12 2h2v2' : 'M5.5 2.5H3A1.5 1.5 0 0 0 1.5 4v2.5M10.5 2.5H13A1.5 1.5 0 0 1 14.5 4v2.5M14.5 9.5V12a1.5 1.5 0 0 1-1.5 1.5h-2.5M5.5 13.5H3A1.5 1.5 0 0 1 1.5 12V9.5',
-        stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round',
-      }),
-      h('path', {
-        d: 'm5.3 9.2 2.2 2.2 4.2-5.1',
-        stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
+        d: 'M10.59,13.41Q10,12.83 10,12t0.59-1.41T12,10t1.41,0.59Q14,11.18 14,12t-0.59,1.41T12,14t-1.41-0.59ZM11,8V3h2V8H11Zm0,13V16h2v5H11Zm5-8V11h5v2H16ZM3,13V11H8v2H3Z',
       }))
     }
 
@@ -750,29 +845,54 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('browserDom', dictionaries), 'browser-dom.locale')
         ctx.effect(() => ctx.slots.inject(TAB_SLOT, () => {
-          const entries = typeof ctx.slots.entriesOfSlot === 'function'
-            ? ctx.slots.entriesOfSlot(TAB_SLOT)
-            : typeof ctx.slots.entries === 'function' ? ctx.slots.entries(TAB_SLOT) : []
-          const original = entries.find((entry) => entry.options.key === BROWSER_KEY && (entry.options.priority ?? 0) >= 0)
-          if (!original || typeof original.component !== 'function') {
-            console.warn('Browser DOM annotation: built-in Browser body is unavailable')
-            return
-          }
-          const Original = original.component
-          const originalInject = original.inject
           const t = ctx.locale.bind('browserDom')
-          const Body = createBody(Original, t)
-          return ctx.slots.register({
-            name: TAB_SLOT,
-            key: BROWSER_KEY,
-            priority: -100,
-            store: original.store,
-            locale: original.locale,
-            inject: (...args) => ({
-              ...(originalInject ? originalInject(...args) : {}),
-              __browserDomOriginal: Original,
-            }),
-          }, Body)
+          let currentOriginal
+          let disposeWrapper
+          let syncing = false
+          const sync = () => {
+            if (syncing) return
+            syncing = true
+            try {
+              const entries = typeof ctx.slots.entries === 'function'
+                ? ctx.slots.entries(TAB_SLOT)
+                : typeof ctx.slots.entriesOfSlot === 'function' ? ctx.slots.entriesOfSlot(TAB_SLOT) : []
+              const original = entries.find((entry) => entry.options.key === BROWSER_KEY
+                && (entry.options.priority ?? 0) >= 0 && typeof entry.component === 'function')
+              if (!original) {
+                disposeWrapper?.()
+                disposeWrapper = undefined
+                currentOriginal = undefined
+                return
+              }
+              if (original === currentOriginal && disposeWrapper) return
+              disposeWrapper?.()
+              currentOriginal = original
+              const Original = original.component
+              const originalInject = original.inject
+              const Body = createBody(Original, t)
+              disposeWrapper = ctx.slots.register({
+                name: TAB_SLOT,
+                key: BROWSER_KEY,
+                priority: -100,
+                store: original.store,
+                locale: original.locale,
+                inject: (...args) => ({
+                  ...(originalInject ? originalInject(...args) : {}),
+                  __browserDomOriginal: Original,
+                }),
+              }, Body)
+            } finally {
+              syncing = false
+            }
+          }
+          sync()
+          const unsubscribe = typeof ctx.slots.subscribe === 'function' ? ctx.slots.subscribe(TAB_SLOT, sync) : undefined
+          return () => {
+            unsubscribe?.()
+            disposeWrapper?.()
+            disposeWrapper = undefined
+            currentOriginal = undefined
+          }
         }), 'browser-dom.body')
       },
     }
