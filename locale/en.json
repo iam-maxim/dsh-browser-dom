@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Browser DOM annotation",
+    "description": "In the DSH Desktop built-in browser, click “Annotate a page element” beside the address bar, click a page element, and add a note. “Insert into composer” adds the page address, DOM excerpt, and note to the current draft; sending submits them with the conversation. Press Escape or click the annotation button again to cancel. Cross-origin iframes are unsupported."
+  }
+}
