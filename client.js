@@ -546,6 +546,7 @@ window.__ModuleLoader__.load({
         const { tab } = props.useTabInfo()
         const browserState = props.useBrowserState(tab.id)
         const right = browserState?.frame.sandboxEnabled === undefined ? 38 : 66
+        const addressGap = browserState?.frame.sandboxEnabled === undefined ? 34 : 62
 
         const stopSelection = useCallback(() => {
           tokenRef.current += 1
@@ -717,7 +718,7 @@ window.__ModuleLoader__.load({
         }
 
         const buttonStyle = {
-          position: 'absolute', top: 5, right, zIndex: 12,
+          position: 'absolute', top: 5, right: right + 1, zIndex: 12,
           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
           width: 28, height: 28, padding: 0,
           color: selecting ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-label-secondary)',
@@ -728,9 +729,11 @@ window.__ModuleLoader__.load({
 
         return h('div', {
           ref: rootRef,
+          className: 'dsh-browser-dom-shell',
           style: { position: 'relative', display: 'flex', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'hidden' },
         },
         h('style', null, `
+          .dsh-browser-dom-shell form > div:has(input) { margin-right: ${addressGap}px; }
           .dsh-browser-dom-tool:hover:not([aria-pressed="true"]) { color: var(--dsw-alias-label-primary) !important; background: var(--dsw-alias-interactive-bg-hover) !important; }
           .dsh-browser-dom-tool:focus-visible { outline: 1px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
           .dsh-browser-dom-primary:hover { background: var(--dsw-alias-button-primary-hover) !important; }
