@@ -1,21 +1,21 @@
-# Browser DOM annotation
+# 浏览器 DOM 标注插件
 
-Add a note to a visible page element without describing it only in words.
+在 DSH Desktop 内置浏览器中点击选中网页元素，添加修改备注，并把元素定位信息插入当前会话输入框，避免只能用文字描述页面上的位置。
 
-## Usage
+## 使用方法
 
-1. Open an HTTP(S) page in DSH Desktop's built-in Browser.
-2. Click **Annotate a page element** (标注网页元素), the bracket-and-check button immediately left of **Open in system browser** in the browser toolbar.
-3. Move over the page and click the element to annotate. Press **Escape** or click the annotation button again to cancel.
-4. Review the inserted-content preview, enter the requested change, and choose **Insert into composer**.
-5. Review the page address, element locator, DOM excerpt, and note in the current conversation draft, then send it normally.
+1. 在 DSH Desktop 内置浏览器中打开一个 HTTP(S) 网页。
+2. 点击浏览器工具栏中**打开系统浏览器**箭头左边的**标注网页元素**按钮。
+3. 将鼠标移到页面上，点击需要标注的元素。按 `Esc` 或再次点击标注按钮可取消选择。
+4. 预览将要插入的内容，填写修改要求，然后点击**插入输入框**。
+5. 在当前会话输入框中检查页面地址、元素选择器、DOM 摘要和备注，确认后正常发送。
 
-The plugin captures a CSS selector, a compact DOM excerpt, the element label, its viewport rectangle, and the page title and URL. URL query strings and fragments are omitted, common secret-like attributes and form values are stripped, and scripts are removed from the excerpt. The preview shows the text that will be inserted. It inserts at the current composer selection instead of replacing the existing draft.
+插件会捕获 CSS 选择器、精简的 DOM 摘要、元素标签、视口位置，以及页面标题和地址。URL 的查询参数与片段会被移除，常见敏感属性、表单项值和脚本会从摘要中脱敏。预览区域会展示实际插入的文本。内容会插入到输入框当前光标位置，不会替换已有草稿。
 
-## Limitations
+## 使用限制
 
-- DOM selection uses Electron `webview.executeJavaScript` in the Desktop built-in browser. Ordinary cross-origin iframes cannot be inspected from the DSH Web GUI or from the built-in browser.
-- Same-origin child frames can be selected, including frames added or navigated during selection. Closed shadow roots and frames inside shadow DOM cannot be inspected, so selection may fall back to their host.
-- Pages that replace their document or navigate while selection is active may require starting selection again.
-- The locator is a snapshot of the selected page. Dynamic class names or deeply nested shadow DOM may need manual adjustment.
-- The plugin does not modify the inspected page permanently; its hover outline is removed when selection ends.
+- DOM 选择基于 Desktop 内置浏览器中的 Electron `webview.executeJavaScript`。DSH Web GUI 和内置浏览器中的普通跨域 iframe 无法读取。
+- 同源子框架可以选择，包括选择过程中新增或重新导航的框架。封闭 Shadow DOM 和 Shadow DOM 内部的框架无法读取，选择结果可能回退到其宿主元素。
+- 如果页面在选择过程中替换文档或发生导航，可能需要重新开始选择。
+- 元素选择器是选择时的页面快照。动态类名或较深的 Shadow DOM 可能需要手动调整。
+- 插件不会永久修改被检查的页面；选择结束后会移除悬停高亮。
