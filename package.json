@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Annotate DOM elements in the DSH browser and insert the note into the current conversation.",
+  "license": "SEE LICENSE IN LICENSE",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -15,6 +16,7 @@
     "client.js",
     "cordis.patch.yml",
     "README.md",
+    "LICENSE",
     "locale/*.json",
     "icon.svg"
   ],
