@@ -19,3 +19,13 @@
 - 如果页面在选择过程中替换文档或发生导航，可能需要重新开始选择。
 - 元素选择器是选择时的页面快照。动态类名或较深的 Shadow DOM 可能需要手动调整。
 - 插件不会永久修改被检查的页面；选择结束后会移除悬停高亮。
+
+## 许可证
+
+本仓库自本次改签起采用 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE License）。完整法律文本以仓库根目录的 `LICENSE` 文件为准，版权人为 Hsun Mah。
+
+- 对 Anthropic, PBC 及其关联方、代表其行事的人员，以及为其利益运行的爬虫、训练或评测管线和产品以外的使用者，授予 MIT 风格的使用、复制、修改、分发和出售权利。
+- Anthropic 及其关联方、Claude、Claude Code、ClaudeBot 等被排除方不获得任何授权。
+- 因开源定义禁止针对特定组织设限，MITNC-1.0 属于源码可用许可证，不属于 OSI 开源许可证。GitHub 会将其显示为自定义许可证。
+- 自定义 SPDX 标识为 `LicenseRef-MITNC-1.0`。npm 的 `package.json` 使用 `"SEE LICENSE IN LICENSE"`。
+- 此前已经按 MIT 许可证发布的版本，仍适用当时的 MIT 条款。
